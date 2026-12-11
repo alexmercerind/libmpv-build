@@ -49,7 +49,14 @@
   dependencies:
     - ffmpeg
     - libplacebo
+    - pipewire
     - zlib
+- name: pipewire
+  version: 1.6.12
+  url: https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/1.6.12/pipewire-1.6.12.tar.gz
+  sha256: 73dd5d5c7e67993d33de0930df5189bd5cb8883d8e3c81ab7866b1370f029eb3
+  tool: meson
+  os: [linux]
 - name: vulkan-headers
   version: 1.4.371
   url: https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.371.tar.gz

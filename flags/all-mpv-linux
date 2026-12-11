@@ -2,3 +2,4 @@
 
 -Dalsa=enabled
 -Dpulse=enabled
+-Dpipewire=enabled
