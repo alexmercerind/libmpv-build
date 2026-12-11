@@ -108,7 +108,6 @@ Examples:
 | `mbedtls`        | `3.6.8`   |
 | `mimalloc`       | `3.7.2`   |
 | `mpv`            | `0.42.0`  |
-| `pipewire`       | `1.6.12`  |
 | `vulkan-headers` | `1.4.371` |
 | `zlib`           | `1.4`   |
 

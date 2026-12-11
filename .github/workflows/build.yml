@@ -67,7 +67,7 @@ jobs:
       - name: Install Linux Audio Deps
         if: startsWith(matrix.target, 'linux')
         run: |
-          sudo apt-get install -y libpulse-dev libasound2-dev
+          sudo apt-get install -y libpulse-dev libasound2-dev libpipewire-0.3-dev
       - name: Install Host Tools
         if: startsWith(matrix.runner, 'macos')
         run: brew install nasm pkg-config cmake
