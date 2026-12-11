@@ -158,6 +158,8 @@ jobs:
           cp "$RUNNER_TEMP/mpvjar"/*.jar tests/flutter/mpv_libs/android/libs/
       - name: Run Playback Test
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
         with:
           api-level: 29
           arch: x86_64
