@@ -6,11 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mpv_libs/mpv_libs.dart';
 
+import 'test_utils.dart';
+
 const kExpectedDurationSec = 15;
 const kAudioDeviceList = 'audio-device-list';
-
-// ffprobe format duration of the clip: 15.046531 s.
-const kTestUrl = 'https://user-images.githubusercontent.com/28951144/229373709-603a7a89-2105-4e1b-a5a5-a6c3567c9a59.mp4';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
