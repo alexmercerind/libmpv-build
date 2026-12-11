@@ -1,13 +1,13 @@
 - name: fast-float
-  version: 8.2.2
-  url: https://github.com/fastfloat/fast_float/archive/refs/tags/v8.2.2.tar.gz
-  sha256: e64b5fff88e04959154adbd5fb83331d91f2e04ac06454671cdfcbdff172b158
+  version: 9.0.0
+  url: https://github.com/fastfloat/fast_float/archive/refs/tags/v9.0.0.tar.gz
+  sha256: cfba46a91942ccf9261a442f3e07b7b3e08f59cf50cbcaeff2c442732f2441d7
   tool: cmake
   dependencies: []
 - name: ffmpeg
-  version: 9.0.2
-  url: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
-  sha256: 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
+  version: "9.1"
+  url: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+  sha256: 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
   tool: configure
   dependencies:
     - libxml2
@@ -29,15 +29,15 @@
   dependencies:
     - zlib
 - name: mbedtls
-  version: 3.6.7
-  url: https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.7/mbedtls-3.6.7.tar.bz2
-  sha256: a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6
+  version: 4.3.0
+  url: https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.3.0/mbedtls-4.3.0.tar.bz2
+  sha256: 1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18
   tool: cmake
   dependencies: []
 - name: mimalloc
-  version: 3.6.1
-  url: https://github.com/microsoft/mimalloc/archive/refs/tags/v3.6.1.tar.gz
-  sha256: 2672e6a99d4579fb4bb32d9de0d63aa424ce600d31fbfaf06eb74d940d2e07a6
+  version: 3.7.2
+  url: https://github.com/microsoft/mimalloc/archive/refs/tags/v3.7.2.tar.gz
+  sha256: 17dc88504eeb6afd06608fb3ee9ded73e1b482a8a606fbccf195a0fd3200b7eb
   tool: cmake
   dependencies: []
   os: [linux]
@@ -51,14 +51,14 @@
     - libplacebo
     - zlib
 - name: vulkan-headers
-  version: 1.4.368
-  url: https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.368.tar.gz
-  sha256: 5c5c6f64fcce28a24cc934143a048707af036a858e4ed11d7f71fe016006ecda
+  version: 1.4.371
+  url: https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.371.tar.gz
+  sha256: 8f420e53af977e012041f73eb30015bdde48445bfa5661a640ba2e977d091c20
   tool: cmake
   dependencies: []
 - name: zlib
-  version: 1.3.1
-  url: https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
-  sha256: 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+  version: "1.4"
+  url: https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz
+  sha256: 4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c
   tool: configure
   dependencies: []
