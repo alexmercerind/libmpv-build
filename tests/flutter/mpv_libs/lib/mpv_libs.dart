@@ -130,8 +130,7 @@ int mpvInitialize(Pointer<Void> handle) {
   return _mpvInitialize(handle);
 }
 
-int mpvObserveProperty(Pointer<Void> handle, String name, int format,
-    [int userdata = 0]) {
+int mpvObserveProperty(Pointer<Void> handle, String name, int format, [int userdata = 0]) {
   final n = name.toNativeUtf8();
   final code = _mpvObserve(handle, userdata, n, format);
   calloc.free(n);
