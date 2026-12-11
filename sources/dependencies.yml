@@ -29,9 +29,9 @@
   dependencies:
     - zlib
 - name: mbedtls
-  version: 4.3.0
-  url: https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.3.0/mbedtls-4.3.0.tar.bz2
-  sha256: 1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18
+  version: 3.6.8
+  url: https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2
+  sha256: bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
   tool: cmake
   dependencies: []
 - name: mimalloc
