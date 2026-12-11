@@ -68,17 +68,6 @@ jobs:
         if: startsWith(matrix.target, 'linux')
         run: |
           sudo apt-get install -y libpulse-dev libasound2-dev
-          # mpv needs libpipewire-0.3 >= 0.3.57 to configure, but this release
-          # ships 0.3.48, so fetch the newer dev packages for headers &
-          # linking only. The binary keeps loading the user's system lib.
-          if [ "$(dpkg --print-architecture)" = arm64 ]; then ubuntu_host=ports.ubuntu.com/ubuntu-ports; else ubuntu_host=archive.ubuntu.com/ubuntu; fi
-          echo "deb http://$ubuntu_host noble main" | sudo tee /etc/apt/sources.list.d/noble-pipewire.list > /dev/null
-          sudo apt-get update
-          cd "$(mktemp -d)"
-          apt-get download libpipewire-0.3-dev libspa-0.2-dev libpipewire-0.3-0t64 libspa-0.2-modules
-          sudo dpkg -i --force-depends ./*.deb
-          pkg-config --atleast-version=0.3.57 libpipewire-0.3
-          sudo rm /etc/apt/sources.list.d/noble-pipewire.list
       - name: Install Host Tools
         if: startsWith(matrix.runner, 'macos')
         run: brew install nasm pkg-config cmake
