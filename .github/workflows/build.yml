@@ -50,10 +50,10 @@ jobs:
             runner: ubuntu-22.04
           - target: linux-aarch64
             title: Linux aarch64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-22.04-arm
           - target: linux-x86_64
             title: Linux x86_64
-            runner: ubuntu-24.04
+            runner: ubuntu-22.04
     runs-on: ${{ matrix.runner }}
     name: ${{ matrix.title }} Audio
     steps:
@@ -67,7 +67,16 @@ jobs:
       - name: Install Linux Audio Deps
         if: startsWith(matrix.target, 'linux')
         run: |
-          sudo apt-get install -y libpulse-dev libasound2-dev libpipewire-0.3-dev
+          sudo apt-get install -y libpulse-dev libasound2-dev
+          # mpv needs libpipewire-0.3 >= 0.3.57 to configure, but this release
+          # ships 0.3.48, so fetch the newer dev packages for headers &
+          # linking only. The binary keeps loading the user's system lib.
+          if [ "$(dpkg --print-architecture)" = arm64 ]; then ubuntu_host=ports.ubuntu.com; else ubuntu_host=archive.ubuntu.com; fi
+          echo "deb http://$ubuntu_host/ubuntu noble main" | sudo tee /etc/apt/sources.list.d/noble-pipewire.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install --download-only --no-install-recommends -y libpipewire-0.3-dev libspa-0.2-dev
+          sudo dpkg -i --force-depends /var/cache/apt/archives/libpipewire*.deb /var/cache/apt/archives/libspa*.deb
+          sudo rm /etc/apt/sources.list.d/noble-pipewire.list
       - name: Install Host Tools
         if: startsWith(matrix.runner, 'macos')
         run: brew install nasm pkg-config cmake
