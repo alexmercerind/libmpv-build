@@ -74,8 +74,10 @@ jobs:
           if [ "$(dpkg --print-architecture)" = arm64 ]; then ubuntu_host=ports.ubuntu.com; else ubuntu_host=archive.ubuntu.com; fi
           echo "deb http://$ubuntu_host/ubuntu noble main" | sudo tee /etc/apt/sources.list.d/noble-pipewire.list > /dev/null
           sudo apt-get update
-          sudo apt-get install --download-only --no-install-recommends -y libpipewire-0.3-dev libspa-0.2-dev
-          sudo dpkg -i --force-depends /var/cache/apt/archives/libpipewire*.deb /var/cache/apt/archives/libspa*.deb
+          cd "$(mktemp -d)"
+          apt-get download libpipewire-0.3-dev libspa-0.2-dev libpipewire-0.3-0t64 libspa-0.2-modules
+          sudo dpkg -i --force-depends ./*.deb
+          pkg-config --atleast-version=0.3.57 libpipewire-0.3
           sudo rm /etc/apt/sources.list.d/noble-pipewire.list
       - name: Install Host Tools
         if: startsWith(matrix.runner, 'macos')
