@@ -100,6 +100,7 @@ class BuildTool(str, Enum):
     CONFIGURE = "configure"
     MESON = "meson"
     PREBUILT = "prebuilt"
+    SOURCE = "source"
 
     def __str__(self):
         return self.value
@@ -243,13 +244,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="build.py")
     parser.add_argument("target", type=BuildTarget)
     parser.add_argument("variant", type=BuildVariant)
+    parser.add_argument("--moltenvk", action="store_true",
+                        help="Apple video with OpenGL and MoltenVK (macOS 12+, iOS 15+, GL-only simulator)")
     args = parser.parse_args()
+    if args.moltenvk and (args.variant != BuildVariant.VIDEO or args.target.build_os not in (BuildOS.IOS, BuildOS.MACOS)):
+        parser.error("--moltenvk requires an Apple video target")
     build_target = args.target
     build_variant = args.variant
     print(f"building {build_target} {build_variant}", flush=True)
     base = Path(__file__).resolve().parent
     check_host_compat(build_target)
-    dependencies = get_dependencies(base, build_variant)
+    dependencies = target_dependencies(base, build_target, build_variant, args.moltenvk)
     cross_file = base / CROSS_DIR / f"{build_target}.txt"
     prefix = base / DEPS_DIR / f"{PREFIX}{build_target}"
     native_file = None
@@ -261,17 +266,18 @@ def main() -> int:
             file.write(DARWIN_NATIVE_FILE)
         native_file = Path(path)
     shutil.rmtree(prefix, ignore_errors=True)
-    build_env = get_target_env(base, build_target, prefix)
+    build_env = get_target_env(base, build_target, prefix, args.moltenvk)
     for dependency in dependencies:
-        if dependency.os is not None and build_target.build_os.value not in dependency.os:
-            continue
-        if dependency.variants is not None and build_variant.value not in dependency.variants:
-            continue
         print(f"building {dependency.name}", flush=True)
-        build_dependency(base, dependency, build_target, build_variant, cross_file, native_file, prefix, build_env)
+        build_dependency(base, dependency, build_target, build_variant, cross_file, native_file, prefix, build_env, args.moltenvk)
     split_debug(prefix, build_target, build_env)
-    path = package_release(base, build_target, build_variant, prefix)
-    debug_path = package_debug(base, build_target, build_variant, prefix)
+    if args.moltenvk:
+        dist = base / DIST_DIR / "moltenvk"
+        path = package_release_darwin(base, build_target, build_variant, prefix, dist)
+        debug_path = package_debug_darwin(base, build_target, build_variant, prefix, dist)
+    else:
+        path = package_release(base, build_target, build_variant, prefix)
+        debug_path = package_debug(base, build_target, build_variant, prefix)
     print(path)
     print(debug_path)
     return 0
@@ -280,6 +286,15 @@ def main() -> int:
 # ----------------------------------------------------------------------------
 # Dependencies
 # ----------------------------------------------------------------------------
+
+
+def target_dependencies(base: Path, target: BuildTarget, variant: BuildVariant, moltenvk: bool = False) -> list[Dependency]:
+    skip = set()
+    if target.build_os in (BuildOS.IOS, BuildOS.MACOS) and not (moltenvk and target in MOLTENVK_SLICES):
+        skip = {"glslang", "moltenvk-ios", "moltenvk-macos"}
+    return [dep for dep in get_dependencies(base, variant)
+            if dep.name not in skip and (dep.os is None or target.build_os.value in dep.os)
+            and (dep.variants is None or variant.value in dep.variants)]
 
 
 # Gets dependencies in topological build order
@@ -327,12 +342,13 @@ def get_dependencies(base: Path, build_variant: Optional[BuildVariant] = None) -
 
 # Downloads and extracts the Android NDK once; returns its root
 def fetch_android_ndk(base: Path) -> Path:
-    root = base / TOOLCHAIN_DIR / "android"
+    release = "r30"
+    root = base / TOOLCHAIN_DIR / f"android-ndk-{release}"
     if (root / "toolchains").is_dir():
         return root
     root.mkdir(parents=True, exist_ok=True)
-    archive = base / TOOLCHAIN_DIR / "android-ndk-r27-linux.zip"
-    download("https://dl.google.com/android/repository/android-ndk-r27-linux.zip", "2f17eb8bcbfdc40201c0b36e9a70826fcd2524ab7a2a235e2c71186c302da1dc", archive)
+    archive = base / TOOLCHAIN_DIR / f"android-ndk-{release}-linux.zip"
+    download(f"https://dl.google.com/android/repository/{archive.name}", "753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2", archive)
     unarchive(archive, root)
     kids = [kid for kid in root.iterdir() if not kid.name.startswith(".")]
     if len(kids) == 1 and kids[0].is_dir():
@@ -346,14 +362,15 @@ def fetch_android_ndk(base: Path) -> Path:
 
 # Downloads and extracts llvm-mingw once; returns its root
 def fetch_llvm_mingw(base: Path) -> Path:
-    root = base / TOOLCHAIN_DIR / "windows"
+    release = "20261202"
+    root = base / TOOLCHAIN_DIR / f"llvm-mingw-{release}"
     if (root / "bin").is_dir():
         return root
     root.mkdir(parents=True, exist_ok=True)
-    archive = base / TOOLCHAIN_DIR / "llvm-mingw-20251118-ucrt-ubuntu-22.04-x86_64.tar.xz"
+    archive = base / TOOLCHAIN_DIR / f"llvm-mingw-{release}-ucrt-ubuntu-22.04-x86_64.tar.xz"
     download(
-        "https://github.com/mstorsjo/llvm-mingw/releases/download/20251118/llvm-mingw-20251118-ucrt-ubuntu-22.04-x86_64.tar.xz",
-        "53a0c22caa46b501e1c089e1c31b24a7c0e0d5a86f8ad12b131aafd4cee01ef4",
+        f"https://github.com/mstorsjo/llvm-mingw/releases/download/{release}/{archive.name}",
+        "a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b",
         archive,
     )
     unarchive(archive, root)
@@ -431,7 +448,9 @@ def darwin_sdk_path(sdk: str) -> str:
 
 
 # Gets build env per combo
-def get_target_env(base: Path, build_target: BuildTarget, prefix: Path) -> BuildEnv:
+def get_target_env(base: Path, build_target: BuildTarget, prefix: Path, moltenvk: bool = False) -> BuildEnv:
+    ios_min = "15.0" if moltenvk else "14.0"
+    macos_min = "12.0" if moltenvk else "10.15"
     pkgconfig = prefix / "lib" / "pkgconfig"
     if build_target == BuildTarget.ANDROID_ARM64_V8A:
         bindir = fetch_android_ndk(base) / "toolchains" / "llvm" / "prebuilt" / "linux-x86_64" / "bin"
@@ -586,13 +605,13 @@ def get_target_env(base: Path, build_target: BuildTarget, prefix: Path) -> Build
             "AR": darwin_xcrun("iphoneos", "ar"),
             "NM": darwin_xcrun("iphoneos", "nm"),
             "STRIP": darwin_xcrun("iphoneos", "strip"),
-            "CFLAGS": f"-g -arch arm64 -miphoneos-version-min=14.0 -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "CXXFLAGS": f"-g -arch arm64 -miphoneos-version-min=14.0 -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "LDFLAGS": "-arch arm64 -miphoneos-version-min=14.0 -Wl,-dead_strip",
+            "CFLAGS": f"-g -arch arm64 -miphoneos-version-min={ios_min} -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "CXXFLAGS": f"-g -arch arm64 -miphoneos-version-min={ios_min} -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "LDFLAGS": f"-arch arm64 -miphoneos-version-min={ios_min} -Wl,-dead_strip",
             "PKG_CONFIG_LIBDIR": str(pkgconfig),
             "PKG_CONFIG_PATH": str(pkgconfig),
             "OBJC": clang,
-            "OBJCFLAGS": "-g -arch arm64 -miphoneos-version-min=14.0",
+            "OBJCFLAGS": f"-g -arch arm64 -miphoneos-version-min={ios_min}",
             "SDKROOT": darwin_sdk_path("iphoneos"),
             "MACOS_SDK": darwin_sdk_path("iphoneos"),
             "DSYMUTIL": darwin_xcrun("iphoneos", "dsymutil"),
@@ -606,13 +625,13 @@ def get_target_env(base: Path, build_target: BuildTarget, prefix: Path) -> Build
             "AR": darwin_xcrun("iphonesimulator", "ar"),
             "NM": darwin_xcrun("iphonesimulator", "nm"),
             "STRIP": darwin_xcrun("iphonesimulator", "strip"),
-            "CFLAGS": f"-g -arch x86_64 -mios-simulator-version-min=14.0 -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "CXXFLAGS": f"-g -arch x86_64 -mios-simulator-version-min=14.0 -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "LDFLAGS": "-arch x86_64 -mios-simulator-version-min=14.0 -Wl,-dead_strip",
+            "CFLAGS": f"-g -arch x86_64 -mios-simulator-version-min={ios_min} -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "CXXFLAGS": f"-g -arch x86_64 -mios-simulator-version-min={ios_min} -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "LDFLAGS": f"-arch x86_64 -mios-simulator-version-min={ios_min} -Wl,-dead_strip",
             "PKG_CONFIG_LIBDIR": str(pkgconfig),
             "PKG_CONFIG_PATH": str(pkgconfig),
             "OBJC": clang,
-            "OBJCFLAGS": "-g -arch x86_64 -mios-simulator-version-min=14.0",
+            "OBJCFLAGS": f"-g -arch x86_64 -mios-simulator-version-min={ios_min}",
             "SDKROOT": darwin_sdk_path("iphonesimulator"),
             "MACOS_SDK": darwin_sdk_path("iphonesimulator"),
             "DSYMUTIL": darwin_xcrun("iphonesimulator", "dsymutil"),
@@ -627,13 +646,13 @@ def get_target_env(base: Path, build_target: BuildTarget, prefix: Path) -> Build
             "AR": darwin_xcrun("iphonesimulator", "ar"),
             "NM": darwin_xcrun("iphonesimulator", "nm"),
             "STRIP": darwin_xcrun("iphonesimulator", "strip"),
-            "CFLAGS": f"-g -arch arm64 -mios-simulator-version-min=14.0 -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "CXXFLAGS": f"-g -arch arm64 -mios-simulator-version-min=14.0 -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "LDFLAGS": "-arch arm64 -mios-simulator-version-min=14.0 -Wl,-dead_strip",
+            "CFLAGS": f"-g -arch arm64 -mios-simulator-version-min={ios_min} -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "CXXFLAGS": f"-g -arch arm64 -mios-simulator-version-min={ios_min} -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "LDFLAGS": f"-arch arm64 -mios-simulator-version-min={ios_min} -Wl,-dead_strip",
             "PKG_CONFIG_LIBDIR": str(pkgconfig),
             "PKG_CONFIG_PATH": str(pkgconfig),
             "OBJC": clang,
-            "OBJCFLAGS": "-g -arch arm64 -mios-simulator-version-min=14.0",
+            "OBJCFLAGS": f"-g -arch arm64 -mios-simulator-version-min={ios_min}",
             "SDKROOT": darwin_sdk_path("iphonesimulator"),
             "MACOS_SDK": darwin_sdk_path("iphonesimulator"),
             "DSYMUTIL": darwin_xcrun("iphonesimulator", "dsymutil"),
@@ -647,13 +666,13 @@ def get_target_env(base: Path, build_target: BuildTarget, prefix: Path) -> Build
             "AR": darwin_xcrun("macosx", "ar"),
             "NM": darwin_xcrun("macosx", "nm"),
             "STRIP": darwin_xcrun("macosx", "strip"),
-            "CFLAGS": f"-g -arch x86_64 -mmacosx-version-min=10.15 -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "CXXFLAGS": f"-g -arch x86_64 -mmacosx-version-min=10.15 -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "LDFLAGS": "-arch x86_64 -mmacosx-version-min=10.15 -Wl,-dead_strip",
+            "CFLAGS": f"-g -arch x86_64 -mmacosx-version-min={macos_min} -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "CXXFLAGS": f"-g -arch x86_64 -mmacosx-version-min={macos_min} -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "LDFLAGS": f"-arch x86_64 -mmacosx-version-min={macos_min} -Wl,-dead_strip",
             "PKG_CONFIG_LIBDIR": str(pkgconfig),
             "PKG_CONFIG_PATH": str(pkgconfig),
             "OBJC": clang,
-            "OBJCFLAGS": "-g -arch x86_64 -mmacosx-version-min=10.15",
+            "OBJCFLAGS": f"-g -arch x86_64 -mmacosx-version-min={macos_min}",
             "SDKROOT": darwin_sdk_path("macosx"),
             "MACOS_SDK": darwin_sdk_path("macosx"),
             "DSYMUTIL": darwin_xcrun("macosx", "dsymutil"),
@@ -668,13 +687,13 @@ def get_target_env(base: Path, build_target: BuildTarget, prefix: Path) -> Build
             "AR": darwin_xcrun("macosx", "ar"),
             "NM": darwin_xcrun("macosx", "nm"),
             "STRIP": darwin_xcrun("macosx", "strip"),
-            "CFLAGS": f"-g -arch arm64 -mmacosx-version-min=10.15 -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "CXXFLAGS": f"-g -arch arm64 -mmacosx-version-min=10.15 -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
-            "LDFLAGS": "-arch arm64 -mmacosx-version-min=10.15 -Wl,-dead_strip",
+            "CFLAGS": f"-g -arch arm64 -mmacosx-version-min={macos_min} -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "CXXFLAGS": f"-g -arch arm64 -mmacosx-version-min={macos_min} -stdlib=libc++ -fPIC -I{prefix}/include -O3 -ffunction-sections -fdata-sections",
+            "LDFLAGS": f"-arch arm64 -mmacosx-version-min={macos_min} -Wl,-dead_strip",
             "PKG_CONFIG_LIBDIR": str(pkgconfig),
             "PKG_CONFIG_PATH": str(pkgconfig),
             "OBJC": clang,
-            "OBJCFLAGS": "-g -arch arm64 -mmacosx-version-min=10.15",
+            "OBJCFLAGS": f"-g -arch arm64 -mmacosx-version-min={macos_min}",
             "SDKROOT": darwin_sdk_path("macosx"),
             "MACOS_SDK": darwin_sdk_path("macosx"),
             "DSYMUTIL": darwin_xcrun("macosx", "dsymutil"),
@@ -710,10 +729,14 @@ def get_patch_files(base: Path, name: str, build_target: BuildTarget, build_vari
 
 
 # Gets concatenated flag layers for a dependency
-def get_flags(base: Path, name: str, build_target: BuildTarget, build_variant: BuildVariant) -> list[str]:
+def get_flags(base: Path, name: str, build_target: BuildTarget, build_variant: BuildVariant, moltenvk: bool = False) -> list[str]:
     seen = {}
     lines = []
-    for layer in layers(name, build_target, build_variant):
+    flag_layers = layers(name, build_target, build_variant)
+    if build_variant == BuildVariant.VIDEO and build_target.build_os in (BuildOS.IOS, BuildOS.MACOS):
+        profile = "moltenvk" if moltenvk and build_target in MOLTENVK_SLICES else "opengl"
+        flag_layers.append(f"video-{name}-darwin-{profile}")
+    for layer in flag_layers:
         path = base / FLAGS_DIR / layer
         if not path.is_file():
             continue
@@ -753,12 +776,14 @@ def get_ldflags(base: Path, name: str, build_target: BuildTarget, build_variant:
 
 
 # Fetches, patches, and builds one dependency
-def build_dependency(base: Path, dependency: Dependency, build_target: BuildTarget, build_variant: BuildVariant, cross_file: Path, native_file: Optional[Path], prefix: Path, build_env: BuildEnv) -> None:
+def build_dependency(base: Path, dependency: Dependency, build_target: BuildTarget, build_variant: BuildVariant, cross_file: Path, native_file: Optional[Path], prefix: Path, build_env: BuildEnv, moltenvk: bool = False) -> None:
     src = fetch_dependency(base, dependency.name, dependency.url, dependency.sha256)
     for path in get_patch_files(base, dependency.name, build_target, build_variant):
         print(f"applying {path}", flush=True)
         run(["patch", "-p1", "-i", str(path)], src)
-    flags = get_flags(base, dependency.name, build_target, build_variant)
+    if dependency.tool == BuildTool.SOURCE:
+        return
+    flags = get_flags(base, dependency.name, build_target, build_variant, moltenvk)
     # Upstream opt-out: float formatting without std::to_chars (missing at runtime on old iOS).
     build_env = {**build_env, "CXXFLAGS": f"{build_env['CXXFLAGS']} -DHAS_STD_TO_CHARS_FP=0"}
     # Only mpv symbols stay public; support libraries build hidden.
@@ -773,10 +798,21 @@ def build_dependency(base: Path, dependency: Dependency, build_target: BuildTarg
         build_env = {**build_env, "LDFLAGS": f"{build_env['LDFLAGS']} -L{prefix / 'lib'}"}
     if dependency.name == "ffmpeg":
         build_ffmpeg(src, build_target, prefix, flags, build_env)
-    elif dependency.name == "libplacebo" and build_variant == BuildVariant.VIDEO:
+    elif (
+        dependency.name == "libplacebo"
+        and build_variant == BuildVariant.VIDEO
+        and (build_target.build_os not in (BuildOS.IOS, BuildOS.MACOS) or "-Dvulkan=enabled" in flags)
+    ):
         # Meson finds libraries only in its search dirs, not the prefix link
         # path; point its glslang lookup (static libs, no pkg-config) there.
         build_meson(src, prefix, cross_file, native_file, [*flags, f"-Dvulkan-sdk={prefix}"], build_env)
+    elif dependency.name == "shaderc":
+        # Build the combined archive so loading libmpv requires no shader compiler DLL.
+        flags.append(f"-DSHADERC_THIRD_PARTY_ROOT_DIR={src.parent}")
+        build_cmake(src, build_target, prefix, flags, build_env, ["shaderc_combined", "shaderc_combined-pkg-config"])
+        shutil.copytree(src / "libshaderc" / "include", prefix / "include", dirs_exist_ok=True)
+        shutil.copy(src / BUILD_DIR / "libshaderc" / "libshaderc_combined.a", prefix / "lib")
+        shutil.copy(src / BUILD_DIR / "shaderc_combined.pc", prefix / "lib" / "pkgconfig" / "shaderc.pc")
     elif dependency.tool == BuildTool.PREBUILT:
         build_prebuilt(base, dependency, src, build_target, prefix)
     elif dependency.tool == BuildTool.MESON:
@@ -791,7 +827,8 @@ def build_dependency(base: Path, dependency: Dependency, build_target: BuildTarg
 def fetch_dependency(base: Path, name: str, url: str, sha: str) -> Path:
     dest = base / DEPS_DIR / name
     (base / DEPS_DIR).mkdir(parents=True, exist_ok=True)
-    archive = base / DEPS_DIR / url.rsplit("/", 1)[-1]
+    # Several Vulkan SDK components share the same archive filename.
+    archive = base / DEPS_DIR / f"{name}-{url.rsplit('/', 1)[-1]}"
     download(url, sha, archive)
     unarchive(archive, dest)
     flatten_single_top(dest)
@@ -813,6 +850,18 @@ def flatten_single_top(dest: Path) -> None:
             shutil.move(str(leaf), str(staging))
         shutil.rmtree(dest)
         staging.rename(dest)
+
+
+def verify_videotoolbox(src: Path, args: list[str]) -> None:
+    config = (src / "config_components.h").read_text()
+    enabled = set(re.findall(r"^#define CONFIG_(\w+)_HWACCEL 1$", config, re.MULTILINE))
+    requested = [
+        arg.removeprefix("--enable-hwaccel=") for arg in args
+        if arg.startswith("--enable-hwaccel=") and arg.endswith("_videotoolbox")
+    ]
+    missing = [name for name in requested if name.upper() not in enabled]
+    if missing:
+        abort(f"FFmpeg disabled requested VideoToolbox accelerators: {', '.join(missing)}")
 
 
 # Cross compiles and installs with FFmpeg configure
@@ -852,6 +901,9 @@ def build_ffmpeg(src: Path, build_target: BuildTarget, prefix: Path, args: list[
     except SystemExit:
         print("\n".join((src / "ffbuild" / "config.log").read_text().splitlines()[-40:]), flush=True)
         raise
+    if build_target.build_os in (BuildOS.IOS, BuildOS.MACOS) and "--enable-videotoolbox" in args:
+        # FFmpeg can silently drop a requested accelerator when a dependency is absent.
+        verify_videotoolbox(src, args)
     if build_target.build_os == BuildOS.WINDOWS:
         # Configure leaves dlltool and windres untargeted; point them at the toolchain
         mak = src / "ffbuild" / "config.mak"
@@ -896,6 +948,9 @@ def build_moltenvk(base: Path, src: Path, build_target: BuildTarget, prefix: Pat
     original = next(leaf for leaf in src.rglob("libMoltenVK.a") if leaf.parent.name == MOLTENVK_SLICES[build_target])
     (prefix / "lib").mkdir(parents=True, exist_ok=True)
     shutil.copy(original, prefix / "lib" / "libMoltenVK.a")
+    frameworks = "Metal Foundation QuartzCore CoreGraphics IOSurface"
+    frameworks += " IOKit AppKit" if build_target.build_os == BuildOS.MACOS else " UIKit"
+    framework_flags = " ".join(f"-framework {name}" for name in frameworks.split())
     headers = next(entry.version for entry in get_dependencies(base) if entry.name == "vulkan-headers")
     (prefix / "lib" / "pkgconfig").mkdir(parents=True, exist_ok=True)
     (prefix / "lib" / "pkgconfig" / "vulkan.pc").write_text(
@@ -907,7 +962,7 @@ includedir=${{prefix}}/include
 Name: vulkan
 Description: Vulkan headers with the MoltenVK implementation
 Version: {headers}
-Libs: -L${{libdir}} -lMoltenVK
+Libs: -L${{libdir}} -lMoltenVK -lc++ {framework_flags}
 Cflags: -I${{includedir}}
 """
     )
@@ -930,7 +985,7 @@ def build_meson(src: Path, prefix: Path, cross_file: Path, native_file: Optional
 
 
 # Builds and installs with cmake
-def build_cmake(src: Path, build_target: BuildTarget, prefix: Path, args: list[str], build_env: BuildEnv) -> None:
+def build_cmake(src: Path, build_target: BuildTarget, prefix: Path, args: list[str], build_env: BuildEnv, targets: Optional[list[str]] = None) -> None:
     builddir = src / BUILD_DIR
     shutil.rmtree(builddir, ignore_errors=True)
     builddir.mkdir()
@@ -955,6 +1010,9 @@ def build_cmake(src: Path, build_target: BuildTarget, prefix: Path, args: list[s
         builddir,
         {**build_env, "CMAKE_PREFIX_PATH": str(prefix)},
     )
+    if targets:
+        run(["cmake", "--build", ".", "--parallel", JOBS, "--target", *targets], builddir, build_env)
+        return
     run(["cmake", "--build", ".", "--parallel", JOBS], builddir, build_env)
     run(["cmake", "--install", "."], builddir, build_env)
 
@@ -1028,15 +1086,26 @@ def package_release(base: Path, build_target: BuildTarget, build_variant: BuildV
     return package_release_linux(base, build_target, build_variant, prefix)
 
 
+def verify_darwin_links(otool_output: str) -> None:
+    # otool -L prints the binary path, then its install name and dependencies.
+    names = [line.strip().split(" (compatibility version", 1)[0]
+             for line in otool_output.splitlines()[1:] if line.strip()]
+    if not names or names[0] != "@rpath/Mpv.framework/Mpv":
+        abort("invalid Mpv.framework install name")
+    external = [name for name in names[1:] if not name.startswith(("/System/Library/", "/usr/lib/"))]
+    if external:
+        abort(f"Mpv.framework requires unbundled libraries: {', '.join(external)}")
+
+
 # Packs *.xcframework in a zip
 # Release zip:
 #   Mpv.xcframework/
 #     Info.plist
 #     <slice>/
 #       Mpv.framework/
-def package_release_darwin(base: Path, build_target: BuildTarget, build_variant: BuildVariant, prefix: Path) -> Path:
-    dist = base / DIST_DIR
-    dist.mkdir(exist_ok=True)
+def package_release_darwin(base: Path, build_target: BuildTarget, build_variant: BuildVariant, prefix: Path, dist: Optional[Path] = None) -> Path:
+    dist = dist or base / DIST_DIR
+    dist.mkdir(parents=True, exist_ok=True)
     stem = f"libmpv_{build_target.build_os}_{build_target.build_arch}_{build_variant}"
     version = next(d.version for d in get_dependencies(base) if d.name == "mpv")
     work = base / DEPS_DIR / f"framework-{build_target}"
@@ -1050,6 +1119,9 @@ def package_release_darwin(base: Path, build_target: BuildTarget, build_variant:
         abort(f"expected one dylib in {prefix / 'lib'}")
     shutil.copy(dylibs[0], vers / "Mpv")
     run(["install_name_tool", "-id", "@rpath/Mpv.framework/Mpv", str(vers / "Mpv")], base)
+    # The app embeds only Mpv.framework. Reject accidental links to the build host.
+    linked = subprocess.check_output(["otool", "-L", str(vers / "Mpv")], text=True)
+    verify_darwin_links(linked)
     for leaf in sorted((prefix / "include" / "mpv").glob("*.h")):
         shutil.copy(leaf, vers / "Headers" / leaf.name)
     (vers / "Headers" / "Mpv.h").write_text(
@@ -1197,9 +1269,9 @@ def package_debug(base: Path, build_target: BuildTarget, build_variant: BuildVar
 #   lib/
 #     *.dSYM/
 #     *.a
-def package_debug_darwin(base: Path, build_target: BuildTarget, build_variant: BuildVariant, prefix: Path) -> Path:
-    dist = base / DIST_DIR
-    dist.mkdir(exist_ok=True)
+def package_debug_darwin(base: Path, build_target: BuildTarget, build_variant: BuildVariant, prefix: Path, dist: Optional[Path] = None) -> Path:
+    dist = dist or base / DIST_DIR
+    dist.mkdir(parents=True, exist_ok=True)
     stem = f"libmpv_{build_target.build_os}_{build_target.build_arch}_{build_variant}"
     debug = dist / f"{stem}-debug.{DEBUG_SYMBOL_ARCHIVE_EXT[build_target.build_os]}"
     src = base / DEPS_DIR / f"src-{build_target}"

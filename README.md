@@ -19,7 +19,7 @@ Linux only:
 
 macOS only:
 
-- Xcode CLT
+- Full Xcode with the macOS and iOS SDKs and command line tools
 
 Python packages:
 
@@ -62,6 +62,43 @@ python3 -m venv .venv
 
 Release & debug symbol archives land in `dist/`.
 
+### Apple video playback
+
+The video builds include FFmpeg VideoToolbox support for H.264, HEVC, VP9,
+AV1, ProRes, H.263, MPEG-1, MPEG-2 and MPEG-4. Hardware support depends on the
+device, OS and stream profile. Software decoders remain available.
+
+Each universal ZIP contains one Mpv.xcframework with its dependencies linked
+statically. macOS uses CGL / OpenGL for VideoToolbox texture import. iOS
+uses OpenGL ES. Both use the host application's OpenGL context.
+
+| Apple video profile | macOS Intel / Apple Silicon | iOS | Graphics |
+| --- | --- | --- | --- |
+| Default | 10.15 / 11.0 | 14 | OpenGL / OpenGL ES |
+| `--moltenvk` | 12 / 12 | 15 | OpenGL / OpenGL ES plus Vulkan via MoltenVK 1.4.2 on physical devices |
+
+Build the combined profile for media_kit on macOS from the repository root
+with the Python environment activated:
+
+```sh
+bash scripts/build-darwin-video.sh
+```
+
+For a single slice use `python3 build.py ios-arm64 video --moltenvk`.
+Output goes to `dist/moltenvk/`. The simulator slices use OpenGL ES because
+the pinned iOS archive only supplies a device library. The combined build
+includes VideoToolbox interop with libplacebo via Metal textures. The
+[libmpv 0.42 Render API](https://github.com/mpv-player/mpv/blob/v0.42.0/include/mpv/render.h)
+does not accept a Metal or Vulkan render target. Flutter still uses OpenGL.
+Migrating the texture bridge will require additional code.
+
+For a playback check, set `hwdec=auto` before initializing mpv and play a
+local H.264 or HEVC clip with real video output. Inspect `hwdec-current` and
+`video-params/hw-pixelformat` during playback. Repeat with AV1 and ProRes on
+supported hardware. Compare with `hwdec=no` and check seeking, colors and
+frame drops. Use a physical device for iOS hardware decoding checks.
+The Flutter test with `vo=null` does not exercise texture import.
+
 ## Flags
 
 ```
@@ -99,21 +136,32 @@ Examples:
 
 ## Dependencies
 
-| Dependency       | Version   |
-| ---------------- | --------- |
-| `fast-float`     | `8.2.2`   |
-| `ffmpeg`         | `9.0.2`   |
-| `libplacebo`     | `7.387.0` |
-| `libxml2`        | `2.15.4`  |
-| `mbedtls`        | `3.6.7`   |
-| `mimalloc`       | `3.6.1`   |
-| `mpv`            | `0.42.0`  |
-| `vulkan-headers` | `1.4.368` |
-| `zlib`           | `1.3.1`   |
+| Dependency       | Version     |
+| ---------------- | ----------- |
+| `fast-float`     | `9.0.0`     |
+| `ffmpeg`         | `9.1`       |
+| `glslang`        | `16.7.0`    |
+| `libplacebo`     | `7.387.0`   |
+| `libxml2`        | `2.15.4`    |
+| `mbedtls`        | `3.6.8`     |
+| `mimalloc`       | `3.7.2`     |
+| `MoltenVK`       | `1.4.2`     |
+| `mpv`            | `0.42.0`    |
+| `shaderc`        | `2026.5`    |
+| `spirv-cross`    | `1.4.363.0` |
+| `spirv-headers`  | `fb1379425` |
+| `spirv-tools`    | `2026.5`    |
+| `vulkan-headers` | `1.4.371`   |
+| `vulkan-loader`  | `1.4.371`   |
+| `zlib`           | `1.4`       |
+
+Vulkan-Loader uses the same release as Vulkan-Headers. The SPIRV-Headers revision is shared by [shaderc](https://github.com/google/shaderc/blob/v2026.5/DEPS), [glslang](https://github.com/KhronosGroup/glslang/blob/16.7.0/known_good.json) and [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools/blob/v2026.5/DEPS). SPIRV-Cross uses the Vulkan SDK tag.
+
+The full list of pinned libraries and checksums is in [sources/dependencies.yml](sources/dependencies.yml).
 
 ## Toolchains
 
-- Android: `NDK r27`, `API 21`
+- Android: `NDK r30` (`30.0.16248370`), `API 21`
 - iOS, macOS: `Xcode 16`
 - Linux: system `gcc`
-- Windows: [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
+- Windows: [llvm-mingw 20261202](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261202)
