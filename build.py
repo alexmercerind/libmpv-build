@@ -952,6 +952,10 @@ def package_release_darwin(base: Path, build_target: BuildTarget, build_variant:
         '#import "stream_cb.h"\n'
     )
     (vers / "Modules" / "module.modulemap").write_text('framework module Mpv {\n  umbrella header "Mpv.h"\n  export *\n  module * { export * }\n}\n')
+    if build_target.build_os == BuildOS.IOS:
+        minimum_version_key, minimum_version = "MinimumOSVersion", "14.0"
+    else:
+        minimum_version_key, minimum_version = "LSMinimumSystemVersion", "10.15"
     (vers / "Resources" / "Info.plist").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -972,6 +976,8 @@ def package_release_darwin(base: Path, build_target: BuildTarget, build_variant:
   <string>{version}</string>
   <key>CFBundleVersion</key>
   <string>{version}</string>
+  <key>{minimum_version_key}</key>
+  <string>{minimum_version}</string>
 </dict>
 </plist>
 """)
